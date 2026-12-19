@@ -92,11 +92,15 @@ This is a **manual step** — it must be done in the MongoDB Atlas web UI.
        {
          "type": "filter",
          "path": "user_id"
+       },
+       {
+         "type": "filter",
+         "path": "overall_emotion"
        }
      ]
    }
    ```
-   `user_id` must be a Vector Search `filter` field, not a string field. It is required for the authenticated-user filter used by retrieval.
+   Both `user_id` and `overall_emotion` must be Vector Search `filter` fields, not string fields. They support authenticated-user isolation and emotion-focused queries. If you already created the index without `overall_emotion`, edit its definition to add this field and wait until the updated index is Active.
 5. Click **Create Search Index** and wait until its status is **Active**.
 
 ### If the index is missing

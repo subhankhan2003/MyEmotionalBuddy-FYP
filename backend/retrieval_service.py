@@ -5,6 +5,7 @@ restricted to the authenticated user's data.
 """
 
 import logging
+import re
 from typing import List, Optional
 from datetime import datetime
 
@@ -23,10 +24,37 @@ class RetrievalError(Exception):
 class RetrievalService:
     """Semantic retrieval of diary chunks via MongoDB Atlas Vector Search."""
 
+    _EMOTION_QUERY_TERMS = {
+        "happy": ("happy", "happiness", "joy", "joyful", "cheerful"),
+        "excited": ("excited", "excitement", "thrilled"),
+        "sad": ("sad", "sadness", "unhappy"),
+        "stressed": ("stressed", "stress", "overwhelmed"),
+        "anxious": ("anxious", "anxiety", "nervous", "worried"),
+        "angry": ("angry", "anger", "mad"),
+        "lonely": ("lonely", "loneliness", "isolated"),
+        "calm": ("calm", "relaxed"),
+        "confident": ("confident", "confidence"),
+        "peaceful": ("peaceful",),
+        "neutral": ("neutral",),
+    }
+
     def __init__(self):
         self._index_name = settings.VECTOR_INDEX_NAME
         self._search_path = settings.VECTOR_SEARCH_PATH
         self._filter_path = settings.VECTOR_SEARCH_FILTER_PATH
+
+    @classmethod
+    def _emotions_in_query(cls, query: str) -> List[str]:
+        """Find diary emotion labels explicitly mentioned in a query."""
+        normalized_query = query.lower()
+        return [
+            emotion
+            for emotion, terms in cls._EMOTION_QUERY_TERMS.items()
+            if any(
+                re.search(rf"\b{re.escape(term)}\b", normalized_query)
+                for term in terms
+            )
+        ]
 
     async def search(
         self,
@@ -52,6 +80,13 @@ class RetrievalService:
         # Step 2: Build the $vectorSearch aggregation pipeline
         # Filter by user_id inside the vector search itself (not post-filter)
         # to ensure user data isolation at the retrieval level.
+        search_filter = {
+            self._filter_path: {"$eq": user_id}
+        }
+        query_emotions = self._emotions_in_query(query)
+        if query_emotions:
+            search_filter["overall_emotion"] = {"$in": query_emotions}
+
         pipeline = [
             {
                 "$vectorSearch": {
@@ -60,9 +95,7 @@ class RetrievalService:
                     "queryVector": query_embedding,
                     "numCandidates": max(top_k * 10, 50),
                     "limit": top_k,
-                    "filter": {
-                        self._filter_path: {"$eq": user_id}
-                    },
+                    "filter": search_filter,
                 }
             },
             {

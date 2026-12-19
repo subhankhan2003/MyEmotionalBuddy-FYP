@@ -270,6 +270,50 @@ class TestRetrievalService:
         assert vector_search["filter"]["user_id"]["$eq"] == "uid_test"
 
     @patch("retrieval_service.embedding_service")
+    @patch("retrieval_service.chunk_collection")
+    def test_search_filters_by_explicit_emotion(self, mock_collection, mock_embedding):
+        from retrieval_service import retrieval_service
+        mock_embedding.embed_query.return_value = [0.1] * 768
+        mock_collection.aggregate = MagicMock(return_value=MockAsyncCursor([]))
+
+        asyncio.run(
+            retrieval_service.search("When was I happy?", "uid_test", top_k=5)
+        )
+
+        pipeline = mock_collection.aggregate.call_args.args[0]
+        vector_filter = pipeline[0]["$vectorSearch"]["filter"]
+        assert vector_filter["user_id"]["$eq"] == "uid_test"
+        assert vector_filter["overall_emotion"] == {"$in": ["happy"]}
+
+    @patch("retrieval_service.embedding_service")
+    @patch("retrieval_service.chunk_collection")
+    def test_search_keeps_multiple_requested_emotions(self, mock_collection, mock_embedding):
+        from retrieval_service import retrieval_service
+        mock_embedding.embed_query.return_value = [0.1] * 768
+        mock_collection.aggregate = MagicMock(return_value=MockAsyncCursor([]))
+
+        asyncio.run(
+            retrieval_service.search("Compare when I was happy and sad", "uid_test")
+        )
+
+        pipeline = mock_collection.aggregate.call_args.args[0]
+        vector_filter = pipeline[0]["$vectorSearch"]["filter"]
+        assert vector_filter["overall_emotion"] == {"$in": ["happy", "sad"]}
+
+    @patch("retrieval_service.embedding_service")
+    @patch("retrieval_service.chunk_collection")
+    def test_search_does_not_emotion_filter_general_queries(self, mock_collection, mock_embedding):
+        from retrieval_service import retrieval_service
+        mock_embedding.embed_query.return_value = [0.1] * 768
+        mock_collection.aggregate = MagicMock(return_value=MockAsyncCursor([]))
+
+        asyncio.run(retrieval_service.search("What happened last week?", "uid_test"))
+
+        pipeline = mock_collection.aggregate.call_args.args[0]
+        vector_filter = pipeline[0]["$vectorSearch"]["filter"]
+        assert "overall_emotion" not in vector_filter
+
+    @patch("retrieval_service.embedding_service")
     def test_search_embedding_failure_raises(self, mock_embedding):
         from retrieval_service import retrieval_service, RetrievalError
         from embedding_service import EmbeddingError
