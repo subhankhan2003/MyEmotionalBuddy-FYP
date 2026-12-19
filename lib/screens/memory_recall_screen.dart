@@ -18,6 +18,7 @@ class _MemoryRecallScreenState extends State<MemoryRecallScreen> {
   bool _isSearching = false;
   bool _hasResults = false;
   bool _isSemanticSearch = false;
+  String? _searchError;
   List<DiaryEntry> _results = [];
 
   final List<String> _suggestedQueries = [
@@ -33,23 +34,23 @@ class _MemoryRecallScreenState extends State<MemoryRecallScreen> {
     super.dispose();
   }
 
-  void _performSearch(String query) async {
+  Future<void> _performSearch(String query) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return;
     setState(() {
       _isSearching = true;
       _hasResults = false;
       _isSemanticSearch = false;
+      _searchError = null;
+      _results = [];
     });
 
     try {
-      // 1. Perform semantic retrieval via MongoDB Atlas Vector Search
       final searchResults =
           await MongoDBService().semanticSearch(cleanQuery, topK: 10);
-
-      final userEntries =
-          await UserDataService.instance.streamUserEntries(limit: 100).first;
-      final entryMap = {for (var e in userEntries) e.id: e};
+      final entryMap = {
+        for (final entry in UserDataService.instance.entries) entry.id: entry,
+      };
 
       final List<DiaryEntry> matchedEntries = [];
       for (final item in searchResults) {
@@ -84,45 +85,17 @@ class _MemoryRecallScreenState extends State<MemoryRecallScreen> {
           _isSearching = false;
           _hasResults = true;
           _isSemanticSearch = matchedEntries.isNotEmpty;
-          _results = matchedEntries.isNotEmpty
-              ? matchedEntries
-              : userEntries.where((e) {
-                  final qLower = cleanQuery.toLowerCase();
-                  return e.text.toLowerCase().contains(qLower) ||
-                      e.emotion.toLowerCase().contains(qLower) ||
-                      e.tags.any((t) => t.toLowerCase().contains(qLower));
-                }).toList();
+          _results = matchedEntries;
         });
       }
-    } catch (_) {
-      // Graceful fallback to local substring search
-      try {
-        final userEntries =
-            await UserDataService.instance.streamUserEntries(limit: 50).first;
-        final qLower = cleanQuery.toLowerCase();
-        final matches = userEntries.where((e) {
-          return e.text.toLowerCase().contains(qLower) ||
-              e.emotion.toLowerCase().contains(qLower) ||
-              e.tags.any((t) => t.toLowerCase().contains(qLower));
-        }).toList();
-
-        if (mounted) {
-          setState(() {
-            _isSearching = false;
-            _hasResults = true;
-            _isSemanticSearch = false;
-            _results = matches;
-          });
-        }
-      } catch (_) {
-        if (mounted) {
-          setState(() {
-            _isSearching = false;
-            _hasResults = true;
-            _isSemanticSearch = false;
-            _results = [];
-          });
-        }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _isSearching = false;
+          _hasResults = true;
+          _isSemanticSearch = false;
+          _searchError = error.toString().replaceFirst('Exception: ', '');
+        });
       }
     }
   }
@@ -400,7 +373,9 @@ class _MemoryRecallScreenState extends State<MemoryRecallScreen> {
                       Row(
                         children: [
                           Text(
-                            'Found ${_results.length} matching memories',
+                            _searchError == null
+                                ? 'Found ${_results.length} matching memories'
+                                : 'Memory search unavailable',
                             style: TextStyle(
                                 color: pal.textPrimary,
                                 fontWeight: FontWeight.bold,
@@ -443,126 +418,158 @@ class _MemoryRecallScreenState extends State<MemoryRecallScreen> {
             ),
           ),
           const SizedBox(height: 20),
-          Text(
-            'TIMELINE',
-            style: TextStyle(
-                color: pal.textSecondary,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1.5),
-          ),
-          const SizedBox(height: 14),
-          ..._results.asMap().entries.map((mapEntry) {
-            final entry = mapEntry.value;
-            final color = AppColors.getEmotionColor(entry.emotion);
-            final isLast = mapEntry.key == _results.length - 1;
-            return IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 24,
-                    child: Column(
-                      children: [
-                        Container(
-                          width: 14,
-                          height: 14,
-                          decoration: BoxDecoration(
-                            color: color,
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                  color: color.withValues(alpha: 0.4),
-                                  blurRadius: 8,
-                                  spreadRadius: 2)
-                            ],
-                          ),
-                        ),
-                        if (!isLast)
-                          Expanded(
-                            child: Container(
-                              width: 2,
-                              color: pal.border,
+          if (_searchError != null)
+            _buildSearchNotice(
+              _searchError!,
+              Icons.error_outline_rounded,
+            )
+          else if (_results.isEmpty)
+            _buildSearchNotice(
+              'No relevant memories were found for this query.',
+              Icons.search_off_rounded,
+            )
+          else ...[
+            Text(
+              'TIMELINE',
+              style: TextStyle(
+                  color: pal.textSecondary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 1.5),
+            ),
+            const SizedBox(height: 14),
+            ..._results.asMap().entries.map((mapEntry) {
+              final entry = mapEntry.value;
+              final color = AppColors.getEmotionColor(entry.emotion);
+              final isLast = mapEntry.key == _results.length - 1;
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 24,
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: color,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                    color: color.withValues(alpha: 0.4),
+                                    blurRadius: 8,
+                                    spreadRadius: 2)
+                              ],
                             ),
                           ),
-                      ],
+                          if (!isLast)
+                            Expanded(
+                              child: Container(
+                                width: 2,
+                                color: pal.border,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 16),
-                      child: GestureDetector(
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) =>
-                                InsightScreen(entryId: entry.id, entry: entry),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 16),
+                        child: GestureDetector(
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => InsightScreen(
+                                  entryId: entry.id, entry: entry),
+                            ),
                           ),
-                        ),
-                        child: GlassCard(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                          AppColors.getEmotionEmoji(
-                                              entry.emotion),
-                                          style: const TextStyle(fontSize: 20)),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        '${entry.emotion[0].toUpperCase()}${entry.emotion.substring(1)}',
-                                        style: TextStyle(
-                                            color: color,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 14),
-                                      ),
-                                    ],
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: color.withValues(alpha: 0.15),
-                                      borderRadius: BorderRadius.circular(8),
+                          child: GlassCard(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Text(
+                                            AppColors.getEmotionEmoji(
+                                                entry.emotion),
+                                            style:
+                                                const TextStyle(fontSize: 20)),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          '${entry.emotion[0].toUpperCase()}${entry.emotion.substring(1)}',
+                                          style: TextStyle(
+                                              color: color,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 14),
+                                        ),
+                                      ],
                                     ),
-                                    child: Text('${entry.confidence}%',
-                                        style: TextStyle(
-                                            color: color, fontSize: 11)),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                entry.text,
-                                style: TextStyle(
-                                    color: pal.textSecondary,
-                                    fontSize: 13,
-                                    height: 1.45),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 6),
-                              Text(entry.time,
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: color.withValues(alpha: 0.15),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text('${entry.confidence}%',
+                                          style: TextStyle(
+                                              color: color, fontSize: 11)),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  entry.text,
                                   style: TextStyle(
-                                      color: pal.textSecondary, fontSize: 11)),
-                            ],
+                                      color: pal.textSecondary,
+                                      fontSize: 13,
+                                      height: 1.45),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 6),
+                                Text(entry.time,
+                                    style: TextStyle(
+                                        color: pal.textSecondary,
+                                        fontSize: 11)),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            );
-          }),
-          const SizedBox(height: 20),
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 20),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchNotice(String message, IconData icon) {
+    final pal = context.palette;
+    return GlassCard(
+      child: Row(
+        children: [
+          Icon(icon, color: pal.primary, size: 22),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(color: pal.textSecondary, fontSize: 14),
+            ),
+          ),
         ],
       ),
     );
