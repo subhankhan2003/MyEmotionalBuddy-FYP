@@ -38,7 +38,7 @@ Flutter app → Firebase Auth → FastAPI /api/rag/chat
 | `requirements.txt` | Added `google-genai` |
 | `.env` | Added RAG config variables |
 | `.env.example` | Sanitized template |
-| `test_rag.py` | Complete 30-test suite covering chunking, prompt, embeddings, LLM, retrieval, isolation, multi-turn history, search, and deletion sync |
+| `test_rag.py` | Focused test suite covering chunking, prompt, embeddings, LLM, retrieval, indexing, isolation, multi-turn history, search, and deletion sync |
 
 ### Modified Flutter files:
 | File | Changes |
@@ -76,23 +76,28 @@ Or reinstall everything:
 
 This is a **manual step** — it must be done in the MongoDB Atlas web UI.
 
-1. Go to https://cloud.mongodb.com/
-2. Select your cluster (`MyEmotionalBuddy`)
-3. Click the **Search** tab (or "Atlas Search" / "Vector Search")
-4. Click **Create Search Index** → choose **Vector Search**
-5. Configure:
-   - **Index name:** `diary_vector_index`
-   - **Collection:** `MyEmotionalBuddy.diary_chunks`
-   - **Type:** `Vector`
-   - **Field name:** `embedding`
-   - **Dimensions:** `768`
-   - **Similarity:** `cosine`
-6. Under **Filter Fields** (optional but recommended):
-   - Add field `user_id` with type `String` (enables user isolation filter)
-7. Click **Create Search Index**
-8. Wait for the index status to become "Active" (usually 1-5 minutes)
-
-> **Note:** If you skip the `user_id` filter field, user isolation still works because the `$vectorSearch` filter is applied inline. The filter field just makes it more efficient.
+1. Go to https://cloud.mongodb.com/ and select your Atlas project and cluster.
+2. In **Data Explorer**, select database `MyEmotionalBuddy` and confirm the `diary_chunks` collection exists. Create that collection if it does not.
+3. Open **Search & Vector Search** (the tab label can vary), select **Create Index**, and choose **JSON Editor** / **Vector Search**.
+4. Set the index name to `diary_vector_index`, choose database `MyEmotionalBuddy` and collection `diary_chunks`, then paste this definition:
+   ```json
+   {
+     "fields": [
+       {
+         "type": "vector",
+         "path": "embedding",
+         "numDimensions": 768,
+         "similarity": "cosine"
+       },
+       {
+         "type": "filter",
+         "path": "user_id"
+       }
+     ]
+   }
+   ```
+   `user_id` must be a Vector Search `filter` field, not a string field. It is required for the authenticated-user filter used by retrieval.
+5. Click **Create Search Index** and wait until its status is **Active**.
 
 ### If the index is missing
 
@@ -106,14 +111,22 @@ It does NOT silently fall back to unfiltered retrieval.
 
 ## Step 4: Index Existing Diary Entries (Backfill)
 
-After creating the vector index, index your existing diary entries:
+The backfill reads existing `diary_entries`, splits text into chunks, requests an embedding from the configured Gemini API, and writes chunk documents to `diary_chunks`. It does not modify the original diary documents. Diary text is sent to Google's Gemini embedding service, so only run this if that processing is acceptable for your data.
+
+Ensure `backend/.env` has a valid `MONGO_URI`, `DB_NAME`, and `GEMINI_API_KEY`. From PowerShell, run:
 
 ```bash
 cd backend
 .\venv\Scripts\python.exe index_entries.py --diagnostics
 ```
 
-This shows the current state. Then run the actual indexing:
+Check the configuration and counts, then preview what remains to be indexed:
+
+```bash
+.\venv\Scripts\python.exe index_entries.py --dry-run
+```
+
+Run the backfill:
 
 ```bash
 .\venv\Scripts\python.exe index_entries.py
@@ -125,6 +138,14 @@ Options:
 - `--user UID` — index only one user's entries
 - `--retry` — retry failed embeddings only
 - `--diagnostics` — show config + collection stats
+
+The script skips entries already indexed and reports failed entries. After fixing a temporary embedding/API issue, retry chunks with:
+
+```bash
+.\venv\Scripts\python.exe index_entries.py --retry
+```
+
+The Atlas index must be **Active** before testing retrieval. If `diary_chunks` is empty after backfill, check the script's `Indexed`, `Skipped`, and `Failed` counts and verify that records in `diary_entries` have non-empty `textContent` and `userID`.
 
 ## Step 5: Restart the Backend
 
@@ -156,6 +177,8 @@ Check the terminal for:
 - [ ] New diary entries auto-index (check backend logs for "Auto-indexed new entry")
 - [ ] AI Buddy screen returns real RAG responses with source chips
 - [ ] One user cannot retrieve another user's memories (tested via `test_rag.py`)
+
+Retrieval is limited to the configured `RAG_TOP_K` (5 by default) and is filtered to the signed-in user's `user_id`; it does not load every diary entry into the prompt.
 
 ## Running Tests
 

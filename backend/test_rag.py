@@ -423,3 +423,40 @@ class TestIndexingDelete:
         count = asyncio.run(indexing_service.delete_entry_chunks("e_100", "u_200"))
         assert count == 3
         mock_chunks.delete_many.assert_called_once_with({"entry_id": "e_100", "user_id": "u_200"})
+
+    @patch("indexing_service.chunk_collection")
+    def test_is_entry_indexed_is_user_scoped(self, mock_chunks):
+        from indexing_service import indexing_service
+
+        mock_chunks.count_documents = AsyncMock(return_value=1)
+
+        is_indexed = asyncio.run(
+            indexing_service.is_entry_indexed("e_100", "u_200")
+        )
+
+        assert is_indexed
+        mock_chunks.count_documents.assert_awaited_once_with({
+            "entry_id": "e_100",
+            "user_id": "u_200",
+            "indexed": True,
+        })
+
+    @patch("indexing_service.embedding_service")
+    @patch("indexing_service.chunk_collection")
+    def test_retry_returns_successful_embedding_count(self, mock_chunks, mock_embedding):
+        from indexing_service import indexing_service
+
+        mock_chunks.find.return_value = MockAsyncCursor([
+            {"chunk_id": "c1", "user_id": "u1", "text": "A diary memory"}
+        ])
+        mock_embedding.embed_text.return_value = [0.1] * 768
+        mock_chunks.update_one = AsyncMock()
+
+        count = asyncio.run(indexing_service.retry_unindexed_chunks(user_id="u1"))
+
+        assert count == 1
+        mock_chunks.update_one.assert_awaited_once()
+        assert mock_chunks.update_one.call_args.args[0] == {
+            "chunk_id": "c1",
+            "user_id": "u1",
+        }

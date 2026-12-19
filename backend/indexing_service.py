@@ -47,7 +47,10 @@ class IndexingService:
             return 0
 
         # Remove any existing chunks for this entry (re-indexing case)
-        await chunk_collection.delete_many({"entry_id": entry_id})
+        await chunk_collection.delete_many({
+            "entry_id": entry_id,
+            "user_id": user_id,
+        })
 
         # Step 1: Create chunks
         chunks = chunking_service.create_chunks_for_entry(
@@ -117,7 +120,10 @@ class IndexingService:
                     continue
                 embedding = embedding_service.embed_text(text)
                 await chunk_collection.update_one(
-                    {"chunk_id": chunk["chunk_id"]},
+                    {
+                        "chunk_id": chunk["chunk_id"],
+                        **({"user_id": user_id} if user_id else {}),
+                    },
                     {
                         "$set": {
                             "embedding": embedding,
@@ -133,6 +139,8 @@ class IndexingService:
                     chunk.get("chunk_id", "?"), type(e).__name__,
                 )
                 continue
+        return retried
+
     async def delete_entry_chunks(self, entry_id: str, user_id: str) -> int:
         """
         Delete all chunks for a diary entry.
@@ -148,10 +156,11 @@ class IndexingService:
         )
         return result.deleted_count
 
-    async def is_entry_indexed(self, entry_id: str) -> bool:
+    async def is_entry_indexed(self, entry_id: str, user_id: str) -> bool:
         """Check if an entry already has indexed chunks with embeddings."""
         count = await chunk_collection.count_documents({
             "entry_id": entry_id,
+            "user_id": user_id,
             "indexed": True,
         })
         return count > 0
@@ -191,7 +200,7 @@ class IndexingService:
                 skipped += 1
                 continue
 
-            if not force_reindex and await self.is_entry_indexed(entry_id):
+            if not force_reindex and await self.is_entry_indexed(entry_id, uid):
                 skipped += 1
                 continue
 
