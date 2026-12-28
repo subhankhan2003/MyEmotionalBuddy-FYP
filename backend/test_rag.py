@@ -283,7 +283,7 @@ class TestRetrievalService:
         pipeline = mock_collection.aggregate.call_args.args[0]
         vector_filter = pipeline[0]["$vectorSearch"]["filter"]
         assert vector_filter["user_id"]["$eq"] == "uid_test"
-        assert vector_filter["overall_emotion"] == {"$in": ["happy"]}
+        assert vector_filter["overall_emotion"] == {"$in": ["happy", "joy"]}
 
     @patch("retrieval_service.embedding_service")
     @patch("retrieval_service.chunk_collection")
@@ -298,7 +298,9 @@ class TestRetrievalService:
 
         pipeline = mock_collection.aggregate.call_args.args[0]
         vector_filter = pipeline[0]["$vectorSearch"]["filter"]
-        assert vector_filter["overall_emotion"] == {"$in": ["happy", "sad"]}
+        assert vector_filter["overall_emotion"] == {
+            "$in": ["happy", "joy", "sad", "sadness"]
+        }
 
     @patch("retrieval_service.embedding_service")
     @patch("retrieval_service.chunk_collection")

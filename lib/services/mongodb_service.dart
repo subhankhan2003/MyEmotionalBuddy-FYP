@@ -20,7 +20,7 @@ class MongoDBService {
   /// desktop do not accidentally target localhost or the Android emulator.
   /// A local URL can still be selected explicitly with:
   /// `flutter run --dart-define=API_BASE_URL=http://localhost:8000`
-  static String get _baseUrl {
+  static String get baseUrl {
     const fromDefine = String.fromEnvironment('API_BASE_URL');
     if (fromDefine.isNotEmpty) return fromDefine;
     return _productionUrl;
@@ -112,13 +112,13 @@ class MongoDBService {
 
   Future<http.Response> _get(String path) async {
     final token = await _getToken();
-    final uri = Uri.parse('$_baseUrl$path');
+    final uri = Uri.parse('$baseUrl$path');
     return _execute('GET', uri, headers: _headers(token));
   }
 
   Future<http.Response> _post(String path, Map<String, dynamic> body) async {
     final token = await _getToken();
-    final uri = Uri.parse('$_baseUrl$path');
+    final uri = Uri.parse('$baseUrl$path');
     return _execute(
       'POST',
       uri,
@@ -315,7 +315,7 @@ class MongoDBService {
   /// DELETE /entries/{entry_id} — deletes a diary entry and its vector search chunks.
   Future<bool> deleteDiaryEntry(String entryId) async {
     final token = await _getToken();
-    final uri = Uri.parse('$_baseUrl/entries/$entryId');
+    final uri = Uri.parse('$baseUrl/entries/$entryId');
     final response = await _execute(
       'DELETE',
       uri,
@@ -339,7 +339,7 @@ class MongoDBService {
       body['history'] = history;
     }
 
-    final uri = Uri.parse('$_baseUrl/api/rag/chat');
+    final uri = Uri.parse('$baseUrl/api/rag/chat');
     final response = await _execute(
       'POST',
       uri,
@@ -361,7 +361,7 @@ class MongoDBService {
     int topK = 10,
   }) async {
     final token = await _getToken();
-    final uri = Uri.parse('$_baseUrl/api/rag/search');
+    final uri = Uri.parse('$baseUrl/api/rag/search');
     final response = await _execute(
       'POST',
       uri,

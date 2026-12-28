@@ -9,7 +9,10 @@ import 'package:path_provider/path_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/platform_image.dart';
+import '../services/face_emotion_service.dart';
+import '../services/text_emotion_service.dart';
 import '../services/user_data_service.dart';
+import '../services/voice_emotion_service.dart';
 
 class NewEntryScreen extends StatefulWidget {
   const NewEntryScreen({super.key});
@@ -30,6 +33,7 @@ class _NewEntryScreenState extends State<NewEntryScreen>
   bool _isAnalyzing = false;
   bool _isSaving = false;
   String? _detectedEmotion;
+  String? _detectedModality;
   int _confidence = 0;
 
   // Voice Recording State
@@ -160,7 +164,7 @@ class _NewEntryScreenState extends State<NewEntryScreen>
   }
 
   // --- TEXT ANALYSIS & SAVE ---
-  void _analyzeAndSaveText() async {
+  Future<void> _analyzeAndSaveText() async {
     final text = _textController.text.trim();
     if (text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -174,89 +178,54 @@ class _NewEntryScreenState extends State<NewEntryScreen>
 
     setState(() {
       _isAnalyzing = true;
-      _isSaving = true;
+      _detectedEmotion = null;
+      _detectedModality = null;
+      _confidence = 0;
     });
 
-    final lower = text.toLowerCase();
-    String detected = 'happy';
-    int conf = 92;
-
-    if (lower.contains('sad') ||
-        lower.contains('depress') ||
-        lower.contains('cry') ||
-        lower.contains('lonely') ||
-        lower.contains('hurt')) {
-      detected = 'sad';
-      conf = 90;
-    } else if (lower.contains('stress') ||
-        lower.contains('overwhelm') ||
-        lower.contains('busy') ||
-        lower.contains('deadline') ||
-        lower.contains('exhaust')) {
-      detected = 'stressed';
-      conf = 91;
-    } else if (lower.contains('anxious') ||
-        lower.contains('worr') ||
-        lower.contains('nervous') ||
-        lower.contains('scared') ||
-        lower.contains('fear')) {
-      detected = 'anxious';
-      conf = 88;
-    } else if (lower.contains('calm') ||
-        lower.contains('peace') ||
-        lower.contains('meditat') ||
-        lower.contains('relax') ||
-        lower.contains('quiet')) {
-      detected = 'calm';
-      conf = 94;
-    } else if (lower.contains('excite') ||
-        lower.contains('amaz') ||
-        lower.contains('yay') ||
-        lower.contains('win') ||
-        lower.contains('passion')) {
-      detected = 'excited';
-      conf = 95;
-    }
-
-    Timer(const Duration(milliseconds: 1200), () async {
+    try {
+      final prediction = await TextEmotionService().analyze(text);
       if (!mounted) return;
       setState(() {
         _isAnalyzing = false;
-        _detectedEmotion = detected;
-        _confidence = conf;
+        _isSaving = true;
+        _detectedEmotion = prediction.emotion;
+        _detectedModality = prediction.modality;
+        _confidence = (prediction.confidence * 100).round();
       });
+      await UserDataService.instance.saveEntry(
+        text: text,
+        emotion: prediction.emotion,
+        confidence: _confidence,
+        type: 'text',
+      );
 
-      try {
-        await UserDataService.instance.saveEntry(
-          text: text,
-          emotion: detected,
-          confidence: conf,
-          type: 'text',
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Diary entry saved and stats updated!'),
+            backgroundColor: AppColors.success,
+          ),
         );
-
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Diary entry saved and stats updated!'),
-              backgroundColor: AppColors.success,
-            ),
-          );
-          Navigator.pop(context);
-        }
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Failed to save entry: $e'),
-              backgroundColor: AppColors.error,
-            ),
-          );
-          Navigator.pop(context);
-        }
-      } finally {
-        if (mounted) setState(() => _isSaving = false);
+        Navigator.pop(context);
       }
-    });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Text emotion analysis failed: $error'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isAnalyzing = false;
+          _isSaving = false;
+        });
+      }
+    }
   }
 
   // --- VOICE RECORDING & SAVE ---
@@ -270,10 +239,12 @@ class _NewEntryScreenState extends State<NewEntryScreen>
         setState(() {
           _isRecording = false;
           _recordedAudioPath = path;
-          _detectedEmotion = 'calm';
-          _confidence = 88;
+          _detectedEmotion = null;
+          _detectedModality = null;
+          _confidence = 0;
         });
       }
+      if (path != null) await _analyzeRecordedVoice(path);
     } else {
       final status = await Permission.microphone.request();
       if (status.isDenied || status.isPermanentlyDenied) {
@@ -294,10 +265,10 @@ class _NewEntryScreenState extends State<NewEntryScreen>
 
       final tempDir = await getTemporaryDirectory();
       final filePath =
-          '${tempDir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+          '${tempDir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.wav';
 
       await _audioRecorder!.start(
-        const RecordConfig(encoder: AudioEncoder.aacLc),
+        const RecordConfig(encoder: AudioEncoder.wav),
         path: filePath,
       );
 
@@ -313,8 +284,37 @@ class _NewEntryScreenState extends State<NewEntryScreen>
         _isRecording = true;
         _recordedAudioPath = null;
         _detectedEmotion = null;
+        _detectedModality = null;
         _confidence = 0;
       });
+    }
+  }
+
+  Future<void> _analyzeRecordedVoice(String path) async {
+    setState(() => _isAnalyzing = true);
+    try {
+      final audio = await XFile(path).readAsBytes();
+      final prediction = await VoiceEmotionService().analyze(
+        audio,
+        filename: 'voice.wav',
+      );
+      if (!mounted) return;
+      setState(() {
+        _detectedEmotion = prediction.emotion;
+        _detectedModality = prediction.modality;
+        _confidence = (prediction.confidence * 100).round();
+      });
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Voice emotion analysis failed: $error'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isAnalyzing = false);
     }
   }
 
@@ -330,10 +330,14 @@ class _NewEntryScreenState extends State<NewEntryScreen>
     }
   }
 
-  void _saveVoiceEntry() async {
+  Future<void> _saveVoiceEntry() async {
+    if (_detectedEmotion == null ||
+        _detectedModality != 'voice' ||
+        _recordedAudioPath == null) {
+      return;
+    }
     setState(() => _isSaving = true);
-    final emotion = _detectedEmotion ?? 'calm';
-    final conf = _confidence > 0 ? _confidence : 88;
+    final emotion = _detectedEmotion!;
     final nowStr = DateFormat('MMM d, yyyy h:mm a').format(DateTime.now());
 
     try {
@@ -341,7 +345,7 @@ class _NewEntryScreenState extends State<NewEntryScreen>
         text:
             'Voice note recorded on $nowStr. Voice acoustics indicated a $emotion state with steady cadence.',
         emotion: emotion,
-        confidence: conf,
+        confidence: _confidence,
         type: 'voice',
         mediaPath: _recordedAudioPath,
         tags: ['voice', emotion, 'reflection'],
@@ -376,37 +380,40 @@ class _NewEntryScreenState extends State<NewEntryScreen>
     setState(() => _isAnalyzing = true);
 
     try {
-      if (_cameraController != null && _cameraController!.value.isInitialized) {
-        final xfile = await _cameraController!.takePicture();
-        if (mounted) {
-          setState(() {
-            _isAnalyzing = false;
-            _faceCaptured = true;
-            _capturedImagePath = xfile.path;
-            _detectedEmotion = 'excited';
-            _confidence = 95;
-          });
-        }
-      } else {
-        await Future.delayed(const Duration(milliseconds: 1500));
-        if (mounted) {
-          setState(() {
-            _isAnalyzing = false;
-            _faceCaptured = true;
-            _detectedEmotion = 'excited';
-            _confidence = 95;
-          });
-        }
+      if (_cameraController == null ||
+          !_cameraController!.value.isInitialized) {
+        throw StateError('Camera is not ready.');
       }
-    } catch (_) {
+      final image = await _cameraController!.takePicture();
+      if (!mounted) return;
+      setState(() {
+        _faceCaptured = true;
+        _capturedImagePath = image.path;
+        _detectedEmotion = null;
+        _detectedModality = null;
+        _confidence = 0;
+      });
+      final prediction = await FaceEmotionService().analyze(
+        await image.readAsBytes(),
+        filename: 'face.jpg',
+      );
+      if (!mounted) return;
+      setState(() {
+        _detectedEmotion = prediction.emotion;
+        _detectedModality = prediction.modality;
+        _confidence = (prediction.confidence * 100).round();
+      });
+    } catch (error) {
       if (mounted) {
-        setState(() {
-          _isAnalyzing = false;
-          _faceCaptured = true;
-          _detectedEmotion = 'excited';
-          _confidence = 90;
-        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Facial emotion analysis failed: $error'),
+            backgroundColor: AppColors.error,
+          ),
+        );
       }
+    } finally {
+      if (mounted) setState(() => _isAnalyzing = false);
     }
   }
 
@@ -415,14 +422,19 @@ class _NewEntryScreenState extends State<NewEntryScreen>
       _faceCaptured = false;
       _capturedImagePath = null;
       _detectedEmotion = null;
+      _detectedModality = null;
       _confidence = 0;
     });
   }
 
-  void _saveFacialEntry() async {
+  Future<void> _saveFacialEntry() async {
+    if (_detectedEmotion == null ||
+        _detectedModality != 'face' ||
+        _capturedImagePath == null) {
+      return;
+    }
     setState(() => _isSaving = true);
-    final emotion = _detectedEmotion ?? 'excited';
-    final conf = _confidence > 0 ? _confidence : 95;
+    final emotion = _detectedEmotion!;
     final nowStr = DateFormat('MMM d, yyyy h:mm a').format(DateTime.now());
 
     try {
@@ -430,7 +442,7 @@ class _NewEntryScreenState extends State<NewEntryScreen>
         text:
             'Facial expression scan completed on $nowStr. Visual affective analysis recognized a $emotion expression.',
         emotion: emotion,
-        confidence: conf,
+        confidence: _confidence,
         type: 'facial',
         mediaPath: _capturedImagePath,
         tags: ['facial', emotion, 'scan'],
@@ -635,7 +647,7 @@ class _NewEntryScreenState extends State<NewEntryScreen>
               ],
             ),
           ),
-          if (_detectedEmotion != null) ...[
+          if (_detectedEmotion != null && _detectedModality == 'text') ...[
             const SizedBox(height: 16),
             _buildDetectionResult(),
           ],
@@ -685,7 +697,8 @@ class _NewEntryScreenState extends State<NewEntryScreen>
               return Transform.scale(
                 scale: _isRecording ? _pulseAnim.value : 1.0,
                 child: GestureDetector(
-                  onTap: _toggleRecording,
+                  onTap:
+                      _isAnalyzing || _isSaving ? null : _toggleRecording,
                   child: Container(
                     width: 140,
                     height: 140,
@@ -719,7 +732,9 @@ class _NewEntryScreenState extends State<NewEntryScreen>
             _isRecording
                 ? 'Recording in progress... Tap red button to stop'
                 : (_recordedAudioPath != null
-                    ? 'Voice recorded! Tap below to play or save.'
+                    ? (_isAnalyzing
+                        ? 'Analyzing voice recording...'
+                        : 'Voice recorded! Tap below to play or save.')
                     : 'Tap mic button to record real audio'),
             textAlign: TextAlign.center,
             style: TextStyle(color: pal.textSecondary, fontSize: 14),
@@ -761,7 +776,7 @@ class _NewEntryScreenState extends State<NewEntryScreen>
               ),
             ),
           ],
-          if (_detectedEmotion != null) ...[
+          if (_detectedEmotion != null && _detectedModality == 'voice') ...[
             const SizedBox(height: 24),
             _buildDetectionResult(),
             const SizedBox(height: 16),
@@ -819,7 +834,9 @@ class _NewEntryScreenState extends State<NewEntryScreen>
                             child: CameraPreview(_cameraController!),
                           ),
                         )
-                      else if (_faceCaptured && _detectedEmotion != null)
+                      else if (_faceCaptured &&
+                          _detectedEmotion != null &&
+                          _detectedModality == 'face')
                         Text(AppColors.getEmotionEmoji(_detectedEmotion!),
                             style: const TextStyle(fontSize: 90))
                       else if (_isCameraInitializing)
@@ -890,7 +907,8 @@ class _NewEntryScreenState extends State<NewEntryScreen>
                           style: TextStyle(color: pal.textSecondary)),
                     ],
                   )
-                else if (_detectedEmotion != null)
+                else if (_detectedEmotion != null &&
+                    _detectedModality == 'face')
                   Column(
                     children: [
                       Text(
@@ -909,9 +927,11 @@ class _NewEntryScreenState extends State<NewEntryScreen>
                   )
                 else
                   Text(
-                    _isCameraInitialized
-                        ? 'Camera active. Tap capture when ready.'
-                        : 'Position your face in the frame',
+                    _faceCaptured
+                        ? 'Facial inference is unavailable until training preprocessing is verified.'
+                        : (_isCameraInitialized
+                            ? 'Camera active. Tap capture when ready.'
+                            : 'Position your face in the frame'),
                     style: TextStyle(color: pal.textSecondary, fontSize: 14),
                   ),
               ],
@@ -946,12 +966,20 @@ class _NewEntryScreenState extends State<NewEntryScreen>
                 const SizedBox(width: 12),
                 Expanded(
                   flex: 2,
-                  child: GradientButton(
-                    text: _isSaving ? 'Saving...' : 'Save Facial Check-in',
-                    onTap: _isSaving ? () {} : _saveFacialEntry,
-                    icon: Icon(Icons.check_rounded,
-                        color: pal.onPrimary, size: 20),
-                  ),
+                  child: _detectedEmotion != null &&
+                          _detectedModality == 'face'
+                      ? GradientButton(
+                          text:
+                              _isSaving ? 'Saving...' : 'Save Facial Check-in',
+                          onTap: _isSaving ? () {} : _saveFacialEntry,
+                          icon: Icon(Icons.check_rounded,
+                              color: pal.onPrimary, size: 20),
+                        )
+                      : Text(
+                          'Facial inference is unavailable until training preprocessing is verified.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: pal.textSecondary),
+                        ),
                 ),
               ],
             ),

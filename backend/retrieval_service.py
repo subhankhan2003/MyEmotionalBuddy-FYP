@@ -26,16 +26,25 @@ class RetrievalService:
 
     _EMOTION_QUERY_TERMS = {
         "happy": ("happy", "happiness", "joy", "joyful", "cheerful"),
+        "joy": ("happy", "happiness", "joy", "joyful", "cheerful"),
+        "love": ("love", "loved", "loving", "affection"),
         "excited": ("excited", "excitement", "thrilled"),
         "sad": ("sad", "sadness", "unhappy"),
+        "sadness": ("sad", "sadness", "unhappy"),
         "stressed": ("stressed", "stress", "overwhelmed"),
-        "anxious": ("anxious", "anxiety", "nervous", "worried"),
+        "anxious": ("anxious", "anxiety", "nervous", "worried", "fear", "fearful", "afraid"),
+        "fear": ("anxious", "anxiety", "nervous", "worried", "fear", "fearful", "afraid"),
+        "fearful": ("anxious", "anxiety", "nervous", "worried", "fear", "fearful", "afraid"),
         "angry": ("angry", "anger", "mad"),
+        "anger": ("angry", "anger", "mad"),
+        "disgust": ("disgust", "disgusted", "repulsed"),
         "lonely": ("lonely", "loneliness", "isolated"),
         "calm": ("calm", "relaxed"),
         "confident": ("confident", "confidence"),
         "peaceful": ("peaceful",),
         "neutral": ("neutral",),
+        "surprise": ("surprise", "surprised", "astonished"),
+        "surprised": ("surprise", "surprised", "astonished"),
     }
 
     def __init__(self):

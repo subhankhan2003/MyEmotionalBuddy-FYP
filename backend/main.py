@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List, Optional
@@ -35,6 +36,8 @@ from retrieval_service import retrieval_service, RetrievalError
 from prompt_service import prompt_service
 from llm_service import llm_service, LLMError
 from indexing_service import indexing_service, IndexingError
+from model_services.model_loader import load_models
+from routers.emotion_routes import router as emotion_router
 
 # Configure structured logging
 logging.basicConfig(
@@ -43,7 +46,13 @@ logging.basicConfig(
 )
 logger = logging.getLogger("rag.main")
 
-app = FastAPI(title="My Emotional Buddy API")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    load_models()
+    yield
+
+
+app = FastAPI(title="My Emotional Buddy API", lifespan=lifespan)
 
 # Enable CORS for Flutter frontend connectivity.
 # NOTE: allow_origins=["*"] + allow_credentials=True is rejected by browsers
@@ -59,6 +68,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.include_router(emotion_router)
 
 
 def clean_doc(doc: dict) -> dict:
@@ -236,8 +247,13 @@ async def get_queries(uid: str = Depends(verify_user)):
 
 # --- ANALYTICS ENDPOINT (Python data processing) ---
 
-POSITIVE_EMOTIONS = {"happy", "calm", "confident", "peaceful", "excited"}
-NEGATIVE_EMOTIONS = {"sad", "stressed", "anxious", "angry", "lonely"}
+POSITIVE_EMOTIONS = {
+    "happy", "joy", "love", "calm", "confident", "peaceful", "excited",
+}
+NEGATIVE_EMOTIONS = {
+    "sad", "sadness", "stressed", "anxious", "fear", "fearful",
+    "angry", "anger", "disgust", "lonely",
+}
 
 
 @app.get("/analytics")

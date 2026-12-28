@@ -440,8 +440,27 @@ class UserDataService {
   UserStats _computeStats(List<DiaryEntry> entries) {
     if (entries.isEmpty) return const UserStats();
 
-    final positive = {'happy', 'calm', 'confident', 'peaceful', 'excited'};
-    final negative = {'sad', 'stressed', 'anxious', 'angry', 'lonely'};
+    final positive = {
+      'happy',
+      'joy',
+      'love',
+      'calm',
+      'confident',
+      'peaceful',
+      'excited',
+    };
+    final negative = {
+      'sad',
+      'sadness',
+      'stressed',
+      'anxious',
+      'fear',
+      'fearful',
+      'angry',
+      'anger',
+      'disgust',
+      'lonely',
+    };
 
     int stability = 85;
     final emotionCounts = <String, int>{};
