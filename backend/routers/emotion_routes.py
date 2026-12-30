@@ -65,7 +65,10 @@ async def predict_face(
     except RuntimeError as exc:
         _raise_model_error("Face", exc)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=f"Invalid image file: {exc}") from exc
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid image file: {exc}",
+        ) from exc
 
 
 @router.post("/voice")

@@ -2,12 +2,16 @@ import io
 import unittest
 
 import numpy as np
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from PIL import Image
 
+from auth import verify_user
 from ml.face_model import load_face_model
 from ml.face_preprocessing import preprocess_face_image
 from model_services.face_emotion_service import face_emotion_service
 from model_services.model_loader import MODEL_ROOT, _load_face, model_state
+from routers.emotion_routes import router
 
 
 def make_image() -> bytes:
@@ -52,6 +56,19 @@ class FaceEmotionModelTests(unittest.TestCase):
         self.assertIn(result["emotion"], model_state.face_labels)
         self.assertTrue(np.isfinite(result["confidence"]))
         self.assertAlmostEqual(sum(result["scores"].values()), 1.0, places=5)
+
+    def test_face_api_returns_prediction_from_checkpoint(self):
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[verify_user] = lambda: "verified-test-uid"
+        with TestClient(app) as client:
+            response = client.post(
+                "/emotion/face",
+                files={"image": ("face.jpg", make_image(), "image/jpeg")},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["modality"], "face")
+        self.assertIn(response.json()["emotion"], model_state.face_labels)
 
 
 if __name__ == "__main__":
