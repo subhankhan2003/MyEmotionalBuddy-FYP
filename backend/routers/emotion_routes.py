@@ -64,6 +64,8 @@ async def predict_face(
         return await emotion_service.predict_face(image_bytes)
     except RuntimeError as exc:
         _raise_model_error("Face", exc)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid image file: {exc}") from exc
 
 
 @router.post("/voice")

@@ -19,7 +19,14 @@ class StubEmotionService:
         }
 
     async def predict_face(self, _image):
-        raise RuntimeError("Face inference is unavailable pending verified preprocessing.")
+        return {
+            "modality": "face",
+            "emotion": "happy",
+            "confidence": 0.9,
+            "scores": {"happy": 0.9, "neutral": 0.1},
+            "model_name": "face_emotion_model",
+            "created_at": "2026-12-28T00:00:00+00:00",
+        }
 
     async def predict_voice(self, _audio):
         return {
@@ -34,10 +41,10 @@ class StubEmotionService:
     @staticmethod
     def health():
         return {
-            "ready": False,
+            "ready": True,
             "models": {
                 "text": {"ready": True},
-                "face": {"ready": False},
+                "face": {"ready": True},
                 "voice": {"ready": True},
             },
         }
@@ -89,19 +96,19 @@ class EmotionApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["modality"], "voice")
 
-    def test_face_endpoint_reports_unverified_preprocessing(self):
+    def test_face_upload_returns_prediction(self):
         response = self.client.post(
             "/emotion/face",
             files={"image": ("face.jpg", b"image content", "image/jpeg")},
         )
-        self.assertEqual(response.status_code, 503)
-        self.assertIn("preprocessing", response.json()["detail"])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["modality"], "face")
 
     def test_health_reports_individual_model_readiness(self):
         response = self.client.get("/emotion/health")
         self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.json()["ready"])
-        self.assertFalse(response.json()["models"]["face"]["ready"])
+        self.assertTrue(response.json()["ready"])
+        self.assertTrue(response.json()["models"]["face"]["ready"])
 
     def test_oversized_upload_is_rejected(self):
         response = self.client.post(

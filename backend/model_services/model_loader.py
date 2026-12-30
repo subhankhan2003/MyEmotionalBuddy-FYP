@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from ml.face_model import FaceModelUnavailableError, load_face_model
+from ml.face_model import load_face_model
 from ml.text_model import load_text_model
 from ml.voice_model import VoiceEmotionModel
 
@@ -24,6 +24,8 @@ class ModelState:
     text_labels: tuple[str, ...] = ()
     text_error: str | None = None
     face_model: Any = None
+    face_labels: tuple[str, ...] = ()
+    face_image_size: int | None = None
     face_error: str | None = None
     voice_model: Any = None
     voice_labels: tuple[str, ...] = ()
@@ -141,6 +143,16 @@ def _load_voice() -> None:
     model_state.voice_error = None
 
 
+def _load_face() -> None:
+    model, labels, image_size = load_face_model(
+        MODEL_ROOT / "face" / "face_emotion_model.pth"
+    )
+    model_state.face_model = model
+    model_state.face_labels = labels
+    model_state.face_image_size = image_size
+    model_state.face_error = None
+
+
 def load_models() -> ModelState:
     """Load each checkpoint once; one bad modality does not disable the others."""
     global _models_loaded
@@ -157,13 +169,10 @@ def load_models() -> ModelState:
                 logger.exception("Failed to load %s emotion model", name)
 
         try:
-            load_face_model(MODEL_ROOT / "face" / "face_emotion_model.pth")
-        except FaceModelUnavailableError as exc:
-            model_state.face_error = str(exc)
-            logger.warning("Face model is disabled: %s", exc)
+            _load_face()
         except Exception as exc:
             model_state.face_error = f"{type(exc).__name__}: {exc}"
-            logger.exception("Failed to inspect face emotion model")
+            logger.exception("Failed to load face emotion model")
 
         _models_loaded = True
         return model_state
