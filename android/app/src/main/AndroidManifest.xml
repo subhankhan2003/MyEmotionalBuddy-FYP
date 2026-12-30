@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
 
     <application
-        android:label="my_emotional_buddy"
+        android:label="Emotional Buddy"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
