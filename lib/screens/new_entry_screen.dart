@@ -671,6 +671,15 @@ class _NewEntryScreenState extends State<NewEntryScreen>
                   ),
                   onChanged: (_) => setState(() {}),
                 ),
+                const SizedBox(height: 10),
+                Text(
+                  'Text is sent to Gemini to translate or correct it before emotion analysis. Your original wording is saved in your diary.',
+                  style: TextStyle(
+                    color: pal.textSecondary,
+                    fontSize: 11,
+                    height: 1.4,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

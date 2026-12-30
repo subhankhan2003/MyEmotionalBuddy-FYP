@@ -205,7 +205,7 @@ class MongoDBService {
       confidence: ((map['emotionScore'] as num? ?? 0.5) * 100).round(),
       text: map['textContent'] as String? ?? '',
       aiInsight: map['aiInsight'] as String? ??
-          'Reflecting on this moment supports your emotional awareness.',
+          'Emotional Buddy could not generate an insight for this entry. Your entry is saved.',
       tags:
           (map['tags'] as List<dynamic>?)?.map((t) => t.toString()).toList() ??
               ['reflection', emotion],

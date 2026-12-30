@@ -122,6 +122,30 @@ async def get_user_profile(uid: str = Depends(verify_user)):
 async def create_entry(entry: DiaryEntrySchema, uid: str = Depends(verify_user)):
     entry_dict = entry.model_dump()
     entry_dict["userID"] = uid  # Enforce data isolation
+    entry_dict["aiInsight"] = None
+
+    text_content = entry_dict.get("textContent")
+    if text_content and text_content.strip():
+        try:
+            prompt = prompt_service.build_entry_insight_prompt(
+                entry_text=text_content,
+                detected_emotion=entry_dict["overallEmotion"],
+                entry_type=entry_dict.get("entryType") or "text",
+            )
+            insight = await llm_service.generate(prompt)
+            if insight.strip():
+                entry_dict["aiInsight"] = insight.strip()
+            else:
+                logger.warning(
+                    "Gemini returned an empty insight for entry %s",
+                    entry_dict.get("entryID", ""),
+                )
+        except LLMError as exc:
+            logger.warning(
+                "Gemini insight unavailable for entry %s: %s",
+                entry_dict.get("entryID", ""),
+                exc,
+            )
 
     result = await entry_collection.insert_one(entry_dict)
     saved = await entry_collection.find_one({"_id": result.inserted_id})

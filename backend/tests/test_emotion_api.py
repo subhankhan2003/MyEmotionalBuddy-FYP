@@ -79,6 +79,22 @@ class EmotionApiTests(unittest.TestCase):
         )
         self.assertEqual(response.json()["emotion"], "joy")
 
+    def test_text_normalization_failure_returns_retryable_error(self):
+        from llm_service import LLMError
+
+        class UnavailableTextService(StubEmotionService):
+            async def predict_text(self, _text):
+                raise LLMError("Gemini unavailable")
+
+        emotion_routes.emotion_service = UnavailableTextService()
+        response = self.client.post(
+            "/emotion/text",
+            json={"text": "آج میرا دن اچھا نہیں تھا"},
+        )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("Please try again", response.json()["detail"])
+
     def test_protected_prediction_requires_authentication(self):
         app = FastAPI()
         app.include_router(emotion_routes.router)

@@ -254,7 +254,7 @@ class _InsightScreenState extends State<InsightScreen>
               ),
               const SizedBox(width: 10),
               Text(
-                'AI Analysis',
+                'Emotional Buddy Insights',
                 style: TextStyle(
                     color: pal.onPrimary,
                     fontWeight: FontWeight.bold,

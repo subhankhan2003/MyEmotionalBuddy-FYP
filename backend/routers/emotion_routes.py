@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 import soundfile
 
 from auth import verify_user
+from llm_service import LLMError
 from model_services.emotion_service import emotion_service
 
 logger = logging.getLogger("emotion.api")
@@ -48,6 +49,12 @@ async def predict_text(
         raise HTTPException(status_code=422, detail="Text cannot be empty.")
     try:
         return await emotion_service.predict_text(request.text)
+    except LLMError as exc:
+        logger.error("Text translation/correction failed: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail="Text translation and correction is unavailable. Please try again.",
+        ) from exc
     except RuntimeError as exc:
         _raise_model_error("Text", exc)
     except ValueError as exc:
