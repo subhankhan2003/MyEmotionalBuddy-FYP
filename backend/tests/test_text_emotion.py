@@ -16,8 +16,9 @@ class TextEmotionModelTests(unittest.TestCase):
             / "distilbert_emotion"
         )
         model, tokenizer = load_text_model(model_dir)
+        id2label = model.config.id2label
         labels = tuple(
-            model.config.id2label[str(i)]
+            id2label[i] if i in id2label else id2label[str(i)]
             for i in range(model.config.num_labels)
         )
         self.assertEqual(
@@ -26,6 +27,7 @@ class TextEmotionModelTests(unittest.TestCase):
         )
 
         inputs = tokenize_text(tokenizer, "I feel hopeful today.")
+        self.assertNotIn("token_type_ids", inputs)
         with torch.inference_mode():
             logits = model(**inputs).logits
         self.assertEqual(tuple(logits.shape), (1, 6))
