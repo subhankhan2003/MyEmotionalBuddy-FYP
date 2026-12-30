@@ -16,13 +16,23 @@ class MainScreen extends StatefulWidget {
 class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
 
-  static final List<Widget> _screens = [
-    const HomeScreen(),
-    const NewEntryScreen(),
-    const TrendsScreen(),
-    const AIBuddyScreen(),
-    const ProfileScreen(),
-  ];
+  late final List<Widget> _screens;
+
+  @override
+  void initState() {
+    super.initState();
+    _screens = [
+      const HomeScreen(),
+      NewEntryScreen(onEntrySaved: _returnToHome),
+      const TrendsScreen(),
+      const AIBuddyScreen(),
+      const ProfileScreen(),
+    ];
+  }
+
+  void _returnToHome() {
+    if (mounted) setState(() => _currentIndex = 0);
+  }
 
   @override
   Widget build(BuildContext context) {

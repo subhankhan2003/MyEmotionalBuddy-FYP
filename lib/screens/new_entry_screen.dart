@@ -15,7 +15,9 @@ import '../services/user_data_service.dart';
 import '../services/voice_emotion_service.dart';
 
 class NewEntryScreen extends StatefulWidget {
-  const NewEntryScreen({super.key});
+  final VoidCallback? onEntrySaved;
+
+  const NewEntryScreen({super.key, this.onEntrySaved});
 
   @override
   State<NewEntryScreen> createState() => _NewEntryScreenState();
@@ -157,6 +159,47 @@ class _NewEntryScreenState extends State<NewEntryScreen>
     super.dispose();
   }
 
+  Future<void> _finishAfterSave() async {
+    if (!mounted) return;
+    if (widget.onEntrySaved == null && Navigator.canPop(context)) {
+      Navigator.pop(context);
+      return;
+    }
+
+    _recordingTimer?.cancel();
+    _recordingTimer = null;
+    final cameraController = _cameraController;
+    _cameraController = null;
+    if (cameraController != null) {
+      try {
+        await cameraController.dispose();
+      } catch (error) {
+        debugPrint('Camera cleanup after saving entry failed: $error');
+      }
+    }
+    if (!mounted) return;
+
+    _textController.clear();
+    if (_tabController.index != 0) _tabController.animateTo(0);
+    setState(() {
+      _isAnalyzing = false;
+      _isSaving = false;
+      _detectedEmotion = null;
+      _detectedModality = null;
+      _confidence = 0;
+      _isRecording = false;
+      _isPlayingAudio = false;
+      _recordingDuration = 0;
+      _recordedAudioPath = null;
+      _isCameraInitializing = false;
+      _isCameraInitialized = false;
+      _cameraErrorMessage = null;
+      _faceCaptured = false;
+      _capturedImagePath = null;
+    });
+    widget.onEntrySaved?.call();
+  }
+
   String _formatDuration(int seconds) {
     final mins = (seconds ~/ 60).toString().padLeft(2, '0');
     final secs = (seconds % 60).toString().padLeft(2, '0');
@@ -207,10 +250,14 @@ class _NewEntryScreenState extends State<NewEntryScreen>
             backgroundColor: AppColors.success,
           ),
         );
-        Navigator.pop(context);
+        await _finishAfterSave();
       }
     } catch (error) {
       if (mounted) {
+        setState(() {
+          _isAnalyzing = false;
+          _isSaving = false;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Text emotion analysis failed: $error'),
@@ -358,7 +405,7 @@ class _NewEntryScreenState extends State<NewEntryScreen>
             backgroundColor: AppColors.success,
           ),
         );
-        Navigator.pop(context);
+        await _finishAfterSave();
       }
     } catch (e) {
       if (mounted) {
@@ -368,7 +415,6 @@ class _NewEntryScreenState extends State<NewEntryScreen>
             backgroundColor: AppColors.error,
           ),
         );
-        Navigator.pop(context);
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -455,10 +501,17 @@ class _NewEntryScreenState extends State<NewEntryScreen>
             backgroundColor: AppColors.success,
           ),
         );
-        Navigator.pop(context);
+        await _finishAfterSave();
       }
-    } catch (_) {
-      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to save facial entry: $error'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -697,8 +750,7 @@ class _NewEntryScreenState extends State<NewEntryScreen>
               return Transform.scale(
                 scale: _isRecording ? _pulseAnim.value : 1.0,
                 child: GestureDetector(
-                  onTap:
-                      _isAnalyzing || _isSaving ? null : _toggleRecording,
+                  onTap: _isAnalyzing || _isSaving ? null : _toggleRecording,
                   child: Container(
                     width: 140,
                     height: 140,
@@ -966,8 +1018,7 @@ class _NewEntryScreenState extends State<NewEntryScreen>
                 const SizedBox(width: 12),
                 Expanded(
                   flex: 2,
-                  child: _detectedEmotion != null &&
-                          _detectedModality == 'face'
+                  child: _detectedEmotion != null && _detectedModality == 'face'
                       ? GradientButton(
                           text:
                               _isSaving ? 'Saving...' : 'Save Facial Check-in',
